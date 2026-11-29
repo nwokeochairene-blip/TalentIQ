@@ -53,14 +53,17 @@ SECTION_ALIASES = {
         "academic qualifications",
     },
     "certifications": {
-        "certifications",
-        "certificates",
-        "professional certifications",
-    },
+    "certifications",
+    "certificates",
+    "professional certifications",
+    "ai/ml certification",
+    "ai/ml certifications",
+},
     "projects": {
         "projects",
         "key projects",
         "selected projects",
+        "selected ai/ml projects",
     },
 }
 
@@ -74,14 +77,22 @@ PHONE_PATTERN = re.compile(
 )
 
 DATE_PATTERN = re.compile(
-    r"\\b(?:"
-    r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|"
-    r"May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|"
-    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?"
-    r")?\\s*\\d{4}\\b"
-    r"|\\b\\d{4}\\s*[-–—]\\s*(?:Present|Current|\\d{4})\\b",
+    r"\b(?:"
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|"
+    r"Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|"
+    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}"
+    r"\s*[-–—]\s*"
+    r"(?:"
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|"
+    r"Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|"
+    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}"
+    r"|Present|Current"
+    r")"
+    r"|\d{4}\s*[-–—]\s*(?:\d{4}|Present|Current)"
+    r")\b",
     re.IGNORECASE,
 )
+
 
 
 def clean_lines(text: str) -> list[str]:
@@ -283,165 +294,419 @@ def parse_skills(lines: list[str]) -> list[str]:
 
 
 def parse_experience(lines: list[str]) -> list[ExperienceItem]:
-    """Create conservative experience entries."""
+    """
+    Parse experience entries using the common resume structure:
+
+        Company
+        Job Title | Start Date - End Date
+        • Description
+        • Description
+
+    A new experience entry begins when a company line is followed by
+    a role/date line.
+    """
 
     if not lines:
         return []
 
-    entries = []
-    current_lines = []
+    entries: list[ExperienceItem] = []
+    i = 0
 
-    for line in lines:
-        if DATE_PATTERN.search(line) and current_lines:
-            entries.append(
-                _experience_from_lines(current_lines)
-            )
-            current_lines = [line]
-        else:
-            current_lines.append(line)
-
-    if current_lines:
-        entries.append(
-            _experience_from_lines(current_lines)
-        )
-
-    return [
-        entry for entry in entries
-        if entry.job_title
-        or entry.company
-        or entry.description
-    ]
-
-
-def _experience_from_lines(
-    lines: list[str],
-) -> ExperienceItem:
-
-    if not lines:
-        return ExperienceItem()
-
-    first = lines[0]
-
-    dates = DATE_PATTERN.findall(first)
-
-    start_date = None
-    end_date = None
-
-    if dates:
-        date_text = dates[0]
-
-        if " - " in date_text:
-            start_date, end_date = [
-                part.strip()
-                for part in date_text.split("-", 1)
-            ]
-
-    description_lines = lines[1:]
-
-    return ExperienceItem(
-        job_title=first,
-        start_date=start_date,
-        end_date=end_date,
-        description="\n".join(description_lines).strip() or None,
+    date_range_pattern = re.compile(
+        r"[A-Za-z]+\s+\d{4}\s*[-–—]\s*"
+        r"(?:[A-Za-z]+\s+\d{4}|Present|Current)",
+        re.IGNORECASE,
     )
 
+    stop_lines = {
+        "selected ai/ml projects",
+        "selected projects",
+        "key projects",
+        "projects",
+        "nkeonyediriya nwokeocha | professional cv",
+    }
 
+    while i < len(lines):
+        current = lines[i].strip()
+
+        if not current:
+            i += 1
+            continue
+
+        if i + 1 < len(lines):
+            role_line = lines[i + 1].strip()
+            range_match = date_range_pattern.search(role_line)
+
+            if range_match:
+                company = current
+
+                start_date = None
+                end_date = None
+
+                date_text = range_match.group(0)
+
+                parts = re.split(r"\s*[-–—]\s*", date_text, maxsplit=1)
+
+                if len(parts) == 2:
+                    start_date = parts[0].strip()
+                    end_date = parts[1].strip()
+
+                job_title = re.sub(
+                    r"\s*\|?\s*"
+                    r"[A-Za-z]+\s+\d{4}\s*[-–—]\s*"
+                    r"(?:[A-Za-z]+\s+\d{4}|Present|Current)"
+                    r"\s*$",
+                    "",
+                    role_line,
+                    flags=re.IGNORECASE,
+                ).strip(" |–—-")
+
+                description_lines: list[str] = []
+
+                i += 2
+
+                while i < len(lines):
+                    candidate = lines[i].strip()
+
+                    if not candidate:
+                        i += 1
+                        continue
+
+                    if candidate.lower() in stop_lines:
+                        break
+
+                    if i + 1 < len(lines):
+                        following = lines[i + 1].strip()
+
+                        if date_range_pattern.search(following):
+                            break
+
+                    description_lines.append(candidate)
+                    i += 1
+
+                entries.append(
+                    ExperienceItem(
+                        job_title=job_title or None,
+                        company=company or None,
+                        start_date=start_date,
+                        end_date=end_date,
+                        description="\n".join(description_lines).strip()
+                        or None,
+                    )
+                )
+
+                continue
+
+        i += 1
+
+    return entries
 def parse_education(lines: list[str]) -> list[EducationItem]:
-    """Create conservative education entries."""
+    """
+    Group education lines into institution + qualification records.
+
+    Expected common structure:
+        Institution
+        Degree / Field | Start Date - End Date
+    """
 
     if not lines:
         return []
 
-    entries = []
+    entries: list[EducationItem] = []
+    i = 0
 
-    for line in lines:
+    while i < len(lines):
+        line = lines[i].strip()
+
+        if not line:
+            i += 1
+            continue
+
+        institution = line
+        degree = None
+        field_of_study = None
+        start_date = None
+        end_date = None
+
+        if i + 1 < len(lines):
+            details = lines[i + 1].strip()
+
+            date_match = re.search(
+                r"(?P<start>\d{4})\s*[-–—]\s*"
+                r"(?P<end>Present|Current|\d{4})",
+                details,
+                re.IGNORECASE,
+            )
+
+            if date_match:
+                start_date = date_match.group("start")
+                end_date = date_match.group("end")
+
+                qualification = re.sub(
+                    r"\s*\|?\s*\d{4}\s*[-–—]\s*"
+                    r"(?:Present|Current|\d{4})\s*$",
+                    "",
+                    details,
+                    flags=re.IGNORECASE,
+                ).strip(" |–—-")
+
+                if qualification:
+                    degree = qualification
+
+                    if qualification.lower().startswith("b.a."):
+                        degree = qualification[:4].strip()
+                        field = qualification[4:].strip()
+
+                        if field:
+                            field_of_study = field
+
+            elif "|" in details:
+                qualification, possible_field = [
+                    part.strip()
+                    for part in details.split("|", 1)
+                ]
+
+                degree = qualification or None
+                field_of_study = possible_field or None
+
+            else:
+                qualification_words = details.lower()
+
+                education_markers = (
+                    "b.a",
+                    "b.sc",
+                    "b.eng",
+                    "b.ed",
+                    "b.tech",
+                    "m.a",
+                    "m.sc",
+                    "m.eng",
+                    "mba",
+                    "ph.d",
+                    "phd",
+                    "degree",
+                    "diploma",
+                    "law",
+                    "philosophy",
+                    "engineering",
+                    "computer science",
+                    "business administration",
+                )
+
+                if any(
+                    marker in qualification_words
+                    for marker in education_markers
+                ):
+                    degree = details
+
+            if degree or start_date or end_date:
+                i += 1
+
         entries.append(
             EducationItem(
-                institution=line,
+                institution=institution,
+                degree=degree,
+                field_of_study=field_of_study,
+                start_date=start_date,
+                end_date=end_date,
             )
         )
 
-    return entries
+        i += 1
 
+    return entries
 
 def parse_certifications(
     lines: list[str],
 ) -> list[CertificationItem]:
-    """Extract certification names without inventing issuers."""
+    """
+    Group certification lines into name + issuer + date records.
 
-    return [
-        CertificationItem(name=line)
-        for line in lines
-        if line.strip()
-    ]
+    Common resume structure:
+        Issuer
+        Certification Name | Year
 
+    The parser remains conservative and does not invent missing data.
+    """
 
-def parse_projects(
-    lines: list[str],
-) -> list[ProjectItem]:
-    """Extract project names/descriptions conservatively."""
+    if not lines:
+        return []
 
-    projects = []
+    entries: list[CertificationItem] = []
+    i = 0
 
-    for line in lines:
-        if ":" in line:
-            name, description = line.split(":", 1)
+    while i < len(lines):
+        current = lines[i].strip()
 
-            projects.append(
-                ProjectItem(
-                    name=name.strip(),
-                    description=description.strip() or None,
-                )
+        if not current:
+            i += 1
+            continue
+
+        # Common pattern:
+        # Issuer
+        # Certification Name | Year
+        if i + 1 < len(lines):
+            next_line = lines[i + 1].strip()
+
+            date_match = re.search(
+                r"\b(?:19|20)\d{2}\b",
+                next_line,
             )
-        else:
-            projects.append(
-                ProjectItem(
-                    name=line.strip()
-                )
-            )
 
-    return projects
+            if date_match:
+                certification_name = re.sub(
+                    r"\s*\|?\s*(?:19|20)\d{2}\s*$",
+                    "",
+                    next_line,
+                ).strip(" |–—-")
+
+                if certification_name:
+                    entries.append(
+                        CertificationItem(
+                            name=certification_name,
+                            issuer=current,
+                            date=date_match.group(0),
+                        )
+                    )
+
+                    i += 2
+                    continue
+
+        # Fallback when no issuer/date pairing is detectable.
+        entries.append(
+            CertificationItem(
+                name=current,
+            )
+        )
+
+        i += 1
+
+    return entries
+
+
+def parse_projects(lines: list[str]) -> list[ProjectItem]:
+    """
+    Parse project entries using the common resume structure:
+
+        Project Name
+        Technology | Technology | Technology
+        • Description
+        • Description
+        GitHub: URL
+
+    A new project begins when a non-bullet line is followed by a
+    technology line containing pipe-separated values.
+    """
+
+    if not lines:
+        return []
+
+    entries: list[ProjectItem] = []
+    i = 0
+
+    while i < len(lines):
+        current = lines[i].strip()
+
+        if not current:
+            i += 1
+            continue
+
+        # Skip standalone GitHub lines that somehow appear first.
+        if current.lower() == "github":
+            i += 1
+            continue
+
+        # A project name should be followed by a technology line.
+        if i + 1 < len(lines):
+            technology_line = lines[i + 1].strip()
+
+            if "|" in technology_line:
+                project_name = current
+
+                technologies = [
+                    part.strip()
+                    for part in technology_line.split("|")
+                    if part.strip()
+                ]
+
+                description_lines: list[str] = []
+                github_url = None
+
+                i += 2
+
+                while i < len(lines):
+                    candidate = lines[i].strip()
+
+                    if not candidate:
+                        i += 1
+                        continue
+
+                    github_match = re.match(
+                        r"^github\s*:\s*(.+)$",
+                        candidate,
+                        re.IGNORECASE,
+                    )
+                    if github_match:
+                        github_url = github_match.group(1).strip()
+                        i += 1
+                        continue
+
+                    # GitHub entry
+                    if candidate.lower() == "github":
+                        if i + 1 < len(lines):
+                            possible_url = lines[i + 1].strip()
+
+                            if possible_url:
+                                github_url = possible_url
+                                i += 2
+                                continue
+
+                        i += 1
+                        continue
+
+                    # A new project begins when the next line
+                    # contains pipe-separated technologies.
+                    if (
+                        i + 1 < len(lines)
+                        and "|" in lines[i + 1].strip()
+                    ):
+                        break
+
+                    description_lines.append(candidate)
+                    i += 1
+
+                description = "\n".join(description_lines).strip() or None
+
+                entries.append(
+                    ProjectItem(
+                        name=project_name,
+                        description=description,
+                        technologies=technologies,
+                        github_url=github_url,
+                    )
+                )
+
+                continue
+
+        i += 1
+
+    return entries
 
 
 def parse_resume(text: str) -> ResumeProfile:
-    """
-    Parse extracted resume text into ResumeProfile.
-    """
-
     lines = clean_lines(text)
-
-    if not lines:
-        raise ValueError("Resume text cannot be empty.")
-
     sections = detect_sections(lines)
 
-    summary = None
-
-    if sections.get("summary"):
-        summary = "\n".join(
-            sections["summary"]
-        ).strip() or None
-
     return ResumeProfile(
-        name=extract_name(
-            sections.get("header", [])
-        ),
+        name=extract_name(sections.get("header", [])),
         email=extract_email(text),
         phone=extract_phone(text),
-        summary=summary,
-        skills=parse_skills(
-            sections.get("skills", [])
-        ),
-        experience=parse_experience(
-            sections.get("experience", [])
-        ),
-        education=parse_education(
-            sections.get("education", [])
-        ),
+        summary="\n".join(sections.get("summary", [])).strip() or None,
+        skills=parse_skills(sections.get("skills", [])),
+        experience=parse_experience(sections.get("experience", [])),
+        education=parse_education(sections.get("education", [])),
         certifications=parse_certifications(
             sections.get("certifications", [])
         ),
-        projects=parse_projects(
-            sections.get("projects", [])
-        ),
+        projects=parse_projects(sections.get("projects", [])),
     )

@@ -28,6 +28,7 @@ class ProjectItem(BaseModel):
     name: str
     description: str | None = None
     technologies: list[str] = Field(default_factory=list)
+    github_url: str | None = None
 
 
 class ResumeProfile(BaseModel):
