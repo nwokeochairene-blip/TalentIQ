@@ -300,6 +300,162 @@ def test_candidate_job_analysis():
     assert result["suitability"]["feature_count"] == 100019
 
 
+def test_candidate_job_analysis_maps_full_response_deterministically(monkeypatch):
+    resume_text = """Jane Doe
+Email: jane.doe@example.com
+Phone: +1 (415) 555-2671
+Location: San Francisco, CA
+
+Professional Summary
+Backend developer with 5 years of experience building APIs.
+
+Technical Skills
+Python, FastAPI, PostgreSQL
+"""
+    job_description = """Job Title: Backend Developer
+Location: Remote
+At least 3 years of experience
+
+Required Skills:
+Python, FastAPI, PostgreSQL
+
+Preferred Skills:
+Docker, AWS
+
+Responsibilities:
+- Build backend APIs
+- Maintain database integrations
+"""
+    inference_calls = []
+    inference_result = {
+        "predicted_class": "Good Fit",
+        "probabilities": {
+            "Good Fit": 0.8,
+            "No Fit": 0.05,
+            "Potential Fit": 0.15,
+        },
+        "expected_relevance": 1.75,
+        "semantic_features": {
+            "cosine_similarity": 0.91,
+            "embedding_euclidean_distance": 0.3,
+        },
+        "feature_count": 100019,
+    }
+
+    def fake_predict_candidate_job_fit(resume_text, job_description):
+        inference_calls.append((resume_text, job_description))
+        return inference_result
+
+    monkeypatch.setattr(
+        "app.services.analysis_service.predict_candidate_job_fit",
+        fake_predict_candidate_job_fit,
+    )
+
+    response = client.post(
+        "/api/v1/analysis/candidate-job",
+        json={
+            "resume_text": resume_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "candidate_profile": {
+            "name": "Jane Doe",
+            "email": "jane.doe@example.com",
+            "phone": "+1 (415) 555-2671",
+            "location": None,
+            "summary": (
+                "Backend developer with 5 years of experience "
+                "building APIs."
+            ),
+            "skills": ["Python", "FastAPI", "PostgreSQL"],
+            "experience": [],
+            "education": [],
+            "certifications": [],
+            "projects": [],
+        },
+        "job_profile": {
+            "job_title": "Backend Developer",
+            "required_skills": ["Python", "FastAPI", "PostgreSQL"],
+            "preferred_skills": ["Docker", "AWS"],
+            "required_experience_years": 3.0,
+            "responsibilities": [
+                "Build backend APIs",
+                "Maintain database integrations",
+            ],
+            "location": "Remote",
+        },
+        "suitability": {
+            "predicted_class": "Good Fit",
+            "probabilities": {
+                "good_fit": 0.8,
+                "no_fit": 0.05,
+                "potential_fit": 0.15,
+            },
+            "expected_relevance": 1.75,
+            "semantic_features": {
+                "cosine_similarity": 0.91,
+                "embedding_euclidean_distance": 0.3,
+            },
+            "feature_count": 100019,
+        },
+    }
+    assert inference_calls == [(resume_text, job_description)]
+
+
+def test_candidate_job_analysis_maps_inference_value_error_to_400(
+    monkeypatch,
+):
+    resume_text = """Jane Doe
+Email: jane.doe@example.com
+
+Professional Summary
+Backend developer with 5 years of experience building APIs.
+
+Technical Skills
+Python, FastAPI, PostgreSQL
+"""
+    job_description = """Job Title: Backend Developer
+Location: Remote
+At least 3 years of experience
+
+Required Skills:
+Python, FastAPI, PostgreSQL
+
+Preferred Skills:
+Docker, AWS
+
+Responsibilities:
+- Build backend APIs
+- Maintain database integrations
+"""
+    error_message = "Candidate-job inference unavailable."
+    inference_calls = []
+
+    def fake_predict_candidate_job_fit(resume_text, job_description):
+        inference_calls.append((resume_text, job_description))
+        raise ValueError(error_message)
+
+    monkeypatch.setattr(
+        "app.services.analysis_service.predict_candidate_job_fit",
+        fake_predict_candidate_job_fit,
+    )
+
+    response = client.post(
+        "/api/v1/analysis/candidate-job",
+        json={
+            "resume_text": resume_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == error_message
+    assert inference_calls == [(resume_text, job_description)]
+
+
 def test_standalone_suitability_prediction_maps_inference_result(monkeypatch):
     resume_text = "Jane Doe, Python developer"
     job_description = "Backend Developer requiring Python"
