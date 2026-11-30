@@ -158,6 +158,110 @@ def test_candidate_job_analysis():
     assert result["suitability"]["feature_count"] == 100019
 
 
+def test_pdf_extraction_to_resume_parse_and_candidate_job_analysis(monkeypatch):
+    inference_calls = []
+
+    def fake_predict_candidate_job_fit(resume_text, job_description):
+        inference_calls.append((resume_text, job_description))
+        return {
+            "predicted_class": "Potential Fit",
+            "probabilities": {
+                "Good Fit": 0.2,
+                "No Fit": 0.3,
+                "Potential Fit": 0.5,
+            },
+            "expected_relevance": 0.9,
+            "semantic_features": {
+                "cosine_similarity": 0.4,
+                "embedding_euclidean_distance": 0.7,
+            },
+            "feature_count": 100019,
+        }
+
+    monkeypatch.setattr(
+        "app.services.analysis_service.predict_candidate_job_fit",
+        fake_predict_candidate_job_fit,
+    )
+
+    pdf_path = FIXTURES_DIR / "sample_resume.pdf"
+
+    with pdf_path.open("rb") as file:
+        extraction_response = client.post(
+            "/api/v1/documents/extract",
+            files={
+                "file": (
+                    "sample_resume.pdf",
+                    file,
+                    "application/pdf",
+                )
+            },
+        )
+
+    assert extraction_response.status_code == 200
+    extracted_text = extraction_response.json()["extracted_text"]
+    assert extracted_text
+
+    parse_response = client.post(
+        "/api/v1/resumes/parse",
+        params={"resume_text": extracted_text},
+    )
+
+    assert parse_response.status_code == 200
+    parsed_profile = parse_response.json()
+    assert parsed_profile["name"] == "Jane Doe"
+    assert (
+        parsed_profile["summary"]
+        == "Full Stack Developer with 5 years of experience building web applications."
+    )
+    assert {"Python", "FastAPI", "PostgreSQL"}.issubset(
+        parsed_profile["skills"]
+    )
+    assert parsed_profile["experience"] == []
+
+    job_description = """
+            Job Title: Backend Developer
+            Location: Remote
+
+            Required Skills:
+            Python, FastAPI, PostgreSQL
+
+            Preferred Skills:
+            Docker, Cloud Deployment, Git
+
+            Requirements:
+            At least 2 years of experience
+
+            Responsibilities:
+            - Build APIs
+            - Maintain databases
+            - Troubleshoot backend issues
+            """
+    analysis_response = client.post(
+        "/api/v1/analysis/candidate-job",
+        json={
+            "resume_text": extracted_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert analysis_response.status_code == 200
+    result = analysis_response.json()
+    assert "candidate_profile" in result
+    assert "job_profile" in result
+    assert "suitability" in result
+    assert result["candidate_profile"]["name"] == "Jane Doe"
+    assert result["candidate_profile"]["skills"] == parsed_profile["skills"]
+    assert result["candidate_profile"]["experience"] == []
+    assert result["job_profile"]["job_title"] == "Backend Developer"
+    assert result["suitability"]["predicted_class"] in {
+        "Good Fit",
+        "No Fit",
+        "Potential Fit",
+    }
+    assert result["suitability"]["feature_count"] == 100019
+    assert inference_calls == [(extracted_text, job_description)]
+
+
 def test_pdf_document_extraction():
     pdf_path = FIXTURES_DIR / "sample_resume.pdf"
 
