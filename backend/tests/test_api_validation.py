@@ -2,6 +2,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pandas as pd
+from pypdf import PdfWriter
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -526,6 +527,48 @@ def test_empty_document():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Uploaded file is empty."
+
+
+def test_document_extract_rejects_corrupt_pdf():
+    response = client.post(
+        "/api/v1/documents/extract",
+        files={
+            "file": (
+                "corrupt.pdf",
+                BytesIO(b"This is not a valid PDF document."),
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail.startswith("Unable to extract text from PDF: ")
+    assert detail.endswith(".pdf")
+
+
+def test_document_extract_rejects_blank_pdf():
+    blank_pdf = BytesIO()
+    pdf_writer = PdfWriter()
+    pdf_writer.add_blank_page(width=72, height=72)
+    pdf_writer.write(blank_pdf)
+    blank_pdf.seek(0)
+
+    response = client.post(
+        "/api/v1/documents/extract",
+        files={
+            "file": (
+                "blank.pdf",
+                blank_pdf,
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "No text could be extracted from the document."
+    )
 
 
 def test_empty_resume_text():
