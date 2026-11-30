@@ -489,6 +489,55 @@ Responsibilities:
     assert inference_calls == [(resume_text, job_description)]
 
 
+def test_candidate_job_analysis_maps_unexpected_error_to_500(monkeypatch):
+    resume_text = """Jane Doe
+Email: jane.doe@example.com
+
+Professional Summary
+Backend developer with 5 years of experience building APIs.
+
+Technical Skills
+Python, FastAPI, PostgreSQL
+"""
+    job_description = """Job Title: Backend Developer
+Location: Remote
+At least 3 years of experience
+
+Required Skills:
+Python, FastAPI, PostgreSQL
+
+Preferred Skills:
+Docker, AWS
+
+Responsibilities:
+- Build backend APIs
+- Maintain database integrations
+"""
+    inference_calls = []
+
+    def fake_predict_candidate_job_fit(resume_text, job_description):
+        inference_calls.append((resume_text, job_description))
+        raise RuntimeError("internal analysis failure")
+
+    monkeypatch.setattr(
+        "app.services.analysis_service.predict_candidate_job_fit",
+        fake_predict_candidate_job_fit,
+    )
+
+    response = client.post(
+        "/api/v1/analysis/candidate-job",
+        json={
+            "resume_text": resume_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Candidate-job analysis failed."
+    assert "internal analysis failure" not in response.text
+    assert inference_calls == [(resume_text, job_description)]
+
+
 def test_standalone_suitability_prediction_maps_inference_result(monkeypatch):
     resume_text = "Jane Doe, Python developer"
     job_description = "Backend Developer requiring Python"
