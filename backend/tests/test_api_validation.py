@@ -159,6 +159,39 @@ def test_rank_candidates_maps_value_error_to_400(monkeypatch):
     assert response.json()["detail"] == error_message
 
 
+def test_rank_candidates_maps_unexpected_error_to_500(monkeypatch):
+    job_description = "Backend Developer requiring Python"
+    candidates = [
+        {
+            "candidate_id": "candidate-1",
+            "resume_text": "Jane Doe, Python developer",
+        }
+    ]
+    ranking_calls = []
+
+    def fake_rank_candidates_for_job(job_description, candidates):
+        ranking_calls.append((job_description, candidates))
+        raise RuntimeError("internal ranking failure")
+
+    monkeypatch.setattr(
+        "app.api.routes.ranking.rank_candidates_for_job",
+        fake_rank_candidates_for_job,
+    )
+
+    response = client.post(
+        "/api/v1/ranking/candidates",
+        json={
+            "job_description": job_description,
+            "candidates": candidates,
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Candidate ranking failed."
+    assert "internal ranking failure" not in response.text
+    assert ranking_calls == [(job_description, candidates)]
+
+
 def test_extract_email_from_real_resume_and_standard_addresses():
     assert (
         extract_email("Contact: nwokeochankeonyediriya@gmail.com")
