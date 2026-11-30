@@ -879,6 +879,30 @@ def test_empty_resume_text():
     assert response.json()["detail"] == "Resume text cannot be empty."
 
 
+def test_resume_parse_maps_unexpected_error_to_500(monkeypatch):
+    resume_text = "Jane Doe, Python developer with five years of experience."
+    parser_calls = []
+
+    def fake_parse_resume_text(received_resume_text):
+        parser_calls.append(received_resume_text)
+        raise RuntimeError("internal resume parsing failure")
+
+    monkeypatch.setattr(
+        "app.api.routes.resumes.parse_resume_text",
+        fake_parse_resume_text,
+    )
+
+    response = client.post(
+        "/api/v1/resumes/parse",
+        params={"resume_text": resume_text},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Resume parsing failed."
+    assert "internal resume parsing failure" not in response.text
+    assert parser_calls == [resume_text]
+
+
 def test_empty_job_description():
     response = client.post(
         "/api/v1/job-descriptions/parse",
