@@ -1,6 +1,7 @@
 from io import BytesIO
 from pathlib import Path
 
+import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -15,6 +16,146 @@ from app.services.resume_parser import (
 client = TestClient(app)
 
 FIXTURES_DIR = Path(__file__).parent / "test_documents"
+
+
+def test_rank_candidates_endpoint_maps_ranking_results(monkeypatch):
+    job_description = "Backend Developer requiring Python and FastAPI"
+    candidates = [
+        {
+            "candidate_id": "candidate-1",
+            "resume_text": "Jane Doe, Python and FastAPI developer",
+        },
+        {
+            "candidate_id": "candidate-2",
+            "resume_text": "John Smith, backend engineer",
+        },
+    ]
+    ranking_calls = []
+    ranked_rows = pd.DataFrame(
+        [
+            {
+                "rank": 1,
+                "candidate_id": "candidate-1",
+                "predicted_class": "Good Fit",
+                "prob_good_fit": 0.8,
+                "prob_potential_fit": 0.15,
+                "prob_no_fit": 0.05,
+                "expected_relevance": 1.75,
+                "semantic_cosine_similarity": 0.91,
+                "semantic_euclidean_distance": 0.3,
+            },
+            {
+                "rank": 2,
+                "candidate_id": "candidate-2",
+                "predicted_class": "Potential Fit",
+                "prob_good_fit": 0.2,
+                "prob_potential_fit": 0.6,
+                "prob_no_fit": 0.2,
+                "expected_relevance": 1.0,
+                "semantic_cosine_similarity": 0.72,
+                "semantic_euclidean_distance": 0.7,
+            },
+        ]
+    )
+
+    def fake_rank_candidates_for_job(job_description, candidates):
+        ranking_calls.append((job_description, candidates))
+        return ranked_rows
+
+    monkeypatch.setattr(
+        "app.api.routes.ranking.rank_candidates_for_job",
+        fake_rank_candidates_for_job,
+    )
+
+    response = client.post(
+        "/api/v1/ranking/candidates",
+        json={
+            "job_description": job_description,
+            "candidates": candidates,
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["candidate_count"] == 2
+    assert result["ranking_strategy"] == "2*P(Good Fit) + P(Potential Fit)"
+    assert result["results"] == [
+        {
+            "rank": 1,
+            "candidate_id": "candidate-1",
+            "predicted_class": "Good Fit",
+            "good_fit_probability": 0.8,
+            "potential_fit_probability": 0.15,
+            "no_fit_probability": 0.05,
+            "expected_relevance": 1.75,
+            "cosine_similarity": 0.91,
+            "embedding_euclidean_distance": 0.3,
+        },
+        {
+            "rank": 2,
+            "candidate_id": "candidate-2",
+            "predicted_class": "Potential Fit",
+            "good_fit_probability": 0.2,
+            "potential_fit_probability": 0.6,
+            "no_fit_probability": 0.2,
+            "expected_relevance": 1.0,
+            "cosine_similarity": 0.72,
+            "embedding_euclidean_distance": 0.7,
+        },
+    ]
+    assert ranking_calls == [(job_description, candidates)]
+
+
+def test_rank_candidates_rejects_invalid_request(monkeypatch):
+    ranking_calls = []
+
+    def fake_rank_candidates_for_job(job_description, candidates):
+        ranking_calls.append((job_description, candidates))
+        return pd.DataFrame()
+
+    monkeypatch.setattr(
+        "app.api.routes.ranking.rank_candidates_for_job",
+        fake_rank_candidates_for_job,
+    )
+
+    response = client.post(
+        "/api/v1/ranking/candidates",
+        json={
+            "job_description": "Backend Developer",
+            "candidates": [],
+        },
+    )
+
+    assert response.status_code == 422
+    assert ranking_calls == []
+
+
+def test_rank_candidates_maps_value_error_to_400(monkeypatch):
+    error_message = "No candidates available for ranking."
+
+    def fake_rank_candidates_for_job(job_description, candidates):
+        raise ValueError(error_message)
+
+    monkeypatch.setattr(
+        "app.api.routes.ranking.rank_candidates_for_job",
+        fake_rank_candidates_for_job,
+    )
+
+    response = client.post(
+        "/api/v1/ranking/candidates",
+        json={
+            "job_description": "Backend Developer",
+            "candidates": [
+                {
+                    "candidate_id": "candidate-1",
+                    "resume_text": "Jane Doe, Python developer",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == error_message
 
 
 def test_extract_email_from_real_resume_and_standard_addresses():
