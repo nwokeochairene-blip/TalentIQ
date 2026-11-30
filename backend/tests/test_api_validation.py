@@ -158,6 +158,59 @@ def test_candidate_job_analysis():
     assert result["suitability"]["feature_count"] == 100019
 
 
+def test_standalone_suitability_prediction_maps_inference_result(monkeypatch):
+    resume_text = "Jane Doe, Python developer"
+    job_description = "Backend Developer requiring Python"
+    inference_calls = []
+    inference_result = {
+        "predicted_class": "Good Fit",
+        "probabilities": {
+            "Good Fit": 0.7,
+            "No Fit": 0.1,
+            "Potential Fit": 0.2,
+        },
+        "expected_relevance": 1.6,
+        "semantic_features": {
+            "cosine_similarity": 0.85,
+            "embedding_euclidean_distance": 0.4,
+        },
+        "feature_count": 100019,
+    }
+
+    def fake_predict_candidate_job_fit(resume_text, job_description):
+        inference_calls.append((resume_text, job_description))
+        return inference_result
+
+    monkeypatch.setattr(
+        "app.api.routes.suitability.predict_candidate_job_fit",
+        fake_predict_candidate_job_fit,
+    )
+
+    response = client.post(
+        "/api/v1/suitability/predict",
+        json={
+            "resume_text": resume_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["predicted_class"] == "Good Fit"
+    assert result["probabilities"] == {
+        "good_fit": 0.7,
+        "no_fit": 0.1,
+        "potential_fit": 0.2,
+    }
+    assert result["expected_relevance"] == 1.6
+    assert result["semantic_features"] == {
+        "cosine_similarity": 0.85,
+        "embedding_euclidean_distance": 0.4,
+    }
+    assert result["feature_count"] == 100019
+    assert inference_calls == [(resume_text, job_description)]
+
+
 def test_pdf_extraction_to_resume_parse_and_candidate_job_analysis(monkeypatch):
     inference_calls = []
 
