@@ -509,6 +509,36 @@ def test_standalone_suitability_prediction_maps_inference_result(monkeypatch):
     assert inference_calls == [(resume_text, job_description)]
 
 
+def test_standalone_suitability_prediction_maps_value_error_to_400(
+    monkeypatch,
+):
+    resume_text = "Jane Doe, Python developer"
+    job_description = "Backend Developer requiring Python"
+    error_message = "Suitability inference unavailable."
+    inference_calls = []
+
+    def fake_predict_candidate_job_fit(resume_text, job_description):
+        inference_calls.append((resume_text, job_description))
+        raise ValueError(error_message)
+
+    monkeypatch.setattr(
+        "app.api.routes.suitability.predict_candidate_job_fit",
+        fake_predict_candidate_job_fit,
+    )
+
+    response = client.post(
+        "/api/v1/suitability/predict",
+        json={
+            "resume_text": resume_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == error_message
+    assert inference_calls == [(resume_text, job_description)]
+
+
 def test_pdf_extraction_to_resume_parse_and_candidate_job_analysis(monkeypatch):
     inference_calls = []
 
