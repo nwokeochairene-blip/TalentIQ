@@ -1,12 +1,17 @@
 fastapi
 uvicorn[standard]
+python-multipart
 pydantic
 pydantic-settings
 pypdf
 python-docx
 numpy
 pandas
+joblib
+scipy
 scikit-learn
 sentence-transformers
+torch
+transformers
 pytest
 httpx
