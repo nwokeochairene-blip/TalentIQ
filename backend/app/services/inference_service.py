@@ -40,6 +40,15 @@ def get_inference_engine() -> TalentIQInference:
 )
 
 
+def _load_inference_engine() -> TalentIQInference:
+    try:
+        return get_inference_engine()
+    except ValueError as exc:
+        raise RuntimeError(
+            "Inference engine initialization failed."
+        ) from exc
+
+
 # ------------------------------------------------------------
 # Single candidate-job prediction
 # ------------------------------------------------------------
@@ -63,7 +72,7 @@ def predict_candidate_job_fit(
             "job_description cannot be empty."
         )
 
-    engine = get_inference_engine()
+    engine = _load_inference_engine()
 
     return engine.predict(
         resume_text=resume_text,
@@ -94,7 +103,7 @@ def rank_candidates_for_job(
             "candidates cannot be empty."
         )
 
-    engine = get_inference_engine()
+    engine = _load_inference_engine()
 
     # The public API uses `resume_text`, while the locked
     # production inference engine expects `resume`.

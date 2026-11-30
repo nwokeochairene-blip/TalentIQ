@@ -538,6 +538,54 @@ Responsibilities:
     assert inference_calls == [(resume_text, job_description)]
 
 
+def test_candidate_job_analysis_maps_inference_engine_value_error_to_500(
+    monkeypatch,
+):
+    resume_text = """Jane Doe
+Email: jane.doe@example.com
+
+Professional Summary
+Backend developer with 5 years of experience building APIs.
+
+Technical Skills
+Python, FastAPI, PostgreSQL
+"""
+    job_description = """Job Title: Backend Developer
+Location: Remote
+At least 3 years of experience
+
+Required Skills:
+Python, FastAPI, PostgreSQL
+
+Responsibilities:
+- Build backend APIs
+- Maintain database integrations
+"""
+    engine_calls = []
+
+    def fake_get_inference_engine():
+        engine_calls.append(True)
+        raise ValueError("classifier feature configuration mismatch")
+
+    monkeypatch.setattr(
+        "app.services.inference_service.get_inference_engine",
+        fake_get_inference_engine,
+    )
+
+    response = client.post(
+        "/api/v1/analysis/candidate-job",
+        json={
+            "resume_text": resume_text,
+            "job_description": job_description,
+        },
+    )
+
+    assert engine_calls == [True]
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Candidate-job analysis failed."
+    assert "classifier feature configuration mismatch" not in response.text
+
+
 def test_standalone_suitability_prediction_maps_inference_result(monkeypatch):
     resume_text = "Jane Doe, Python developer"
     job_description = "Backend Developer requiring Python"
