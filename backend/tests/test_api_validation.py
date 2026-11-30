@@ -869,6 +869,41 @@ def test_document_extract_rejects_blank_pdf():
     )
 
 
+def test_document_extract_maps_unexpected_error_to_500(monkeypatch):
+    uploaded_pdf = BytesIO()
+    pdf_writer = PdfWriter()
+    pdf_writer.add_blank_page(width=72, height=72)
+    pdf_writer.write(uploaded_pdf)
+    uploaded_pdf.seek(0)
+    extraction_paths = []
+
+    def fake_extract_text(file_path):
+        extraction_paths.append(Path(file_path))
+        raise RuntimeError("internal document extraction failure")
+
+    monkeypatch.setattr(
+        "app.api.routes.documents.extract_text",
+        fake_extract_text,
+    )
+
+    response = client.post(
+        "/api/v1/documents/extract",
+        files={
+            "file": (
+                "unexpected-error.pdf",
+                uploaded_pdf,
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Document extraction failed."
+    assert "internal document extraction failure" not in response.text
+    assert len(extraction_paths) == 1
+    assert not extraction_paths[0].exists()
+
+
 def test_empty_resume_text():
     response = client.post(
         "/api/v1/resumes/parse",
