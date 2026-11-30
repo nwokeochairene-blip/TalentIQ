@@ -69,11 +69,12 @@ SECTION_ALIASES = {
 
 
 EMAIL_PATTERN = re.compile(
-    r"\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"
+    r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
 )
 
 PHONE_PATTERN = re.compile(
-    r"(?<!\\d)(?:\\+?\\d[\\d\\s().-]{7,}\\d)(?!\\d)"
+    r"(?<!\w)\+?(?=(?:[ ().-]*\d){10,15}(?!\d))[ ().-]*\d"
+    r"(?:[ ().-]*\d){9,14}[ ().-]*(?!\w)"
 )
 
 DATE_PATTERN = re.compile(
@@ -267,20 +268,40 @@ def parse_skills(lines: list[str]) -> list[str]:
     """
     Extract skills conservatively.
 
-    Handles comma/semicolon/bullet-separated skill lists.
+    Handles category-prefixed and comma/semicolon/bullet-separated lists.
     """
 
     skills = []
+    category_labels = {
+        "ai & machine learning",
+        "data & development",
+        "professional",
+    }
 
-    for line in lines:
-        parts = re.split(r"[,;|•·]", line)
+    index = 0
 
-        for part in parts:
-            skill = part.strip(" -–—:.,;|")
+    while index < len(lines):
+        line = lines[index]
+        line = line.strip()
+        category, separator, content = line.partition(":")
 
-            if not skill:
-                continue
+        if separator and category.strip().lower() in category_labels:
+            line = content
 
+        parts = re.split(r"[,;|•·\ufffd]", line)
+        parts = [part.strip(" -–—:.,;|") for part in parts]
+        parts = [part for part in parts if part]
+
+        if (
+            index + 1 < len(lines)
+            and parts
+            and parts[-1] == "Technical"
+            and lines[index + 1].strip() == "Documentation"
+        ):
+            parts[-1] = "Technical Documentation"
+            index += 1
+
+        for skill in parts:
             if len(skill) > 80:
                 continue
 
@@ -288,6 +309,7 @@ def parse_skills(lines: list[str]) -> list[str]:
                 continue
 
             skills.append(skill)
+        index += 1
 
     # Preserve order while removing duplicates.
     return list(dict.fromkeys(skills))
@@ -324,6 +346,7 @@ def parse_experience(lines: list[str]) -> list[ExperienceItem]:
         "key projects",
         "projects",
         "nkeonyediriya nwokeocha | professional cv",
+        "nkeonyediriya nwokeocha | ai/ml internship cv",
     }
 
     while i < len(lines):

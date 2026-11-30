@@ -4,11 +4,102 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.resume_parser import (
+    extract_email,
+    extract_phone,
+    parse_experience,
+    parse_skills,
+)
 
 
 client = TestClient(app)
 
 FIXTURES_DIR = Path(__file__).parent / "test_documents"
+
+
+def test_extract_email_from_real_resume_and_standard_addresses():
+    assert (
+        extract_email("Contact: nwokeochankeonyediriya@gmail.com")
+        == "nwokeochankeonyediriya@gmail.com"
+    )
+    assert (
+        extract_email("Contact: Jane.Doe+jobs@example.co.uk")
+        == "Jane.Doe+jobs@example.co.uk"
+    )
+    assert extract_email("No email address here") is None
+
+
+def test_extract_international_and_standard_phone_numbers():
+    assert extract_phone("Phone: +234 807 663 5512") == "+234 807 663 5512"
+    assert extract_phone("Phone: +1 (415) 555-2671") == "+1 (415) 555-2671"
+    assert extract_phone("Phone: 202-555-0143") == "202-555-0143"
+    assert extract_phone("Reference number: 1234567") is None
+
+
+def test_experience_description_stops_at_repeated_cv_footer():
+    footer = "Nkeonyediriya Nwokeocha | AI/ML Internship CV"
+
+    experience = parse_experience(
+        [
+            "Atlantic International University",
+            "Admission Counselor | December 2022 - August 2023",
+            "• Guided prospective students through admission requirements.",
+            footer,
+        ]
+    )
+
+    assert len(experience) == 1
+    assert footer not in (experience[0].description or "")
+
+
+def test_parse_skills_removes_categories_and_reconstructs_wrapped_skill():
+    skills = parse_skills(
+        [
+            "AI & Machine Learning: AI Model Evaluation \ufffd AI Data Annotation "
+            "\ufffd AI Response Evaluation \ufffd Prompt Engineering \ufffd",
+            "Model Quality Assurance \ufffd Machine Learning \ufffd Natural "
+            "Language Processing \ufffd Language/Dialect Identification",
+            "Data & Development: Python \ufffd SQL \ufffd Data Analysis "
+            "\ufffd Data Cleaning \ufffd Model Evaluation \ufffd API Development \ufffd",
+            "Git/GitHub \ufffd Retrieval-Augmented Generation (RAG)",
+            "Professional: Critical Thinking \ufffd Attention to Detail "
+            "\ufffd Quality Assurance \ufffd Research \ufffd Structured Evaluation "
+            "\ufffd Technical",
+            "Documentation",
+        ]
+    )
+
+    assert skills == [
+        "AI Model Evaluation",
+        "AI Data Annotation",
+        "AI Response Evaluation",
+        "Prompt Engineering",
+        "Model Quality Assurance",
+        "Machine Learning",
+        "Natural Language Processing",
+        "Language/Dialect Identification",
+        "Python",
+        "SQL",
+        "Data Analysis",
+        "Data Cleaning",
+        "Model Evaluation",
+        "API Development",
+        "Git/GitHub",
+        "Retrieval-Augmented Generation (RAG)",
+        "Critical Thinking",
+        "Attention to Detail",
+        "Quality Assurance",
+        "Research",
+        "Structured Evaluation",
+        "Technical Documentation",
+    ]
+
+
+def test_parse_skills_does_not_merge_unrelated_adjacent_skills():
+    assert parse_skills(["Python", "Communication"]) == [
+        "Python",
+        "Communication",
+    ]
 
 
 def test_health_endpoint():
