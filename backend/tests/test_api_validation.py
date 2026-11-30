@@ -548,6 +548,53 @@ def test_empty_job_description():
     assert response.json()["detail"] == "Job description text cannot be empty."
 
 
+def test_job_description_parse_endpoint_maps_full_response():
+    response = client.post(
+        "/api/v1/job-descriptions/parse",
+        json={
+            "text": """
+            Job Title: Backend Developer
+            Location: Remote
+            At least 3 years of experience
+
+            Required Skills:
+            Python, FastAPI, PostgreSQL, REST APIs
+
+            Preferred Skills:
+            Docker, AWS, Kubernetes
+
+            Responsibilities:
+            - Build and maintain backend APIs
+            - Design reliable database integrations
+            - Collaborate with product and engineering teams
+            """
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "job_title": "Backend Developer",
+        "location": "Remote",
+        "required_skills": [
+            "Python",
+            "FastAPI",
+            "PostgreSQL",
+            "REST APIs",
+        ],
+        "preferred_skills": [
+            "Docker",
+            "AWS",
+            "Kubernetes",
+        ],
+        "required_experience_years": 3.0,
+        "responsibilities": [
+            "Build and maintain backend APIs",
+            "Design reliable database integrations",
+            "Collaborate with product and engineering teams",
+        ],
+    }
+
+
 def test_malformed_analysis_request():
     response = client.post(
         "/api/v1/analysis/candidate-job",
